@@ -1,99 +1,48 @@
 #!/usr/bin/env python3
-from __future__ import annotations
-
-import argparse
-import json
-import zipfile
+"""Check all six packaged projections, not live model behavior."""
+import argparse, hashlib, json, zipfile
 from pathlib import Path
-
 import yaml
-
-ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = {
-    "chatgpt_chat",
-    "chatgpt_custom",
-    "claude_project",
-    "opencode",
-    "openai_plugin",
-}
-ACTIVE = {"chatgpt_chat", "chatgpt_custom", "claude_project", "opencode", "openai_plugin"}
-INACTIVE = set()
-CATEGORIES = {"behavior", "capability", "artifact", "workspace_state", "tool"}
-errors: list[str] = []
-
-
-def check(condition: bool, message: str) -> None:
-    if not condition:
-        errors.append(message)
-
-
-cfg = yaml.safe_load((ROOT / "gpt-project.yaml").read_text(encoding="utf-8"))
-model = yaml.safe_load((ROOT / "runtime-parity.yaml").read_text(encoding="utf-8"))
-
-check(set(model.get("registered_runtimes", [])) == EXPECTED, "runtime-parity.yaml must register all five runtimes")
-check(set(model.get("compared_categories", [])) == CATEGORIES, "runtime parity categories differ")
-check(set(cfg.get("runtime_parity", {}).get("registered_runtimes", [])) == EXPECTED, "gpt-project runtime parity registration differs")
-check(set(cfg.get("runtime_parity", {}).get("compared_categories", [])) == CATEGORIES, "gpt-project parity categories differ")
-
-candidates = {
-    item["runtime_id"]: item
-    for item in cfg.get("analysis", {}).get("runtime", {}).get("candidates", [])
-}
-check(set(candidates) == EXPECTED, "all five runtime candidates must be assessed")
-
-for runtime_id in ACTIVE:
-    check(candidates[runtime_id].get("suitability") == "ready", f"{runtime_id} must be ready")
-    check(candidates[runtime_id].get("activate_by_default") is True, f"{runtime_id} must activate by default")
-    check(model.get("runtimes", {}).get(runtime_id, {}).get("active") is True, f"{runtime_id} must be active in parity model")
-
-for runtime_id in INACTIVE:
-    check(candidates[runtime_id].get("suitability") == "reduced", f"{runtime_id} must be reduced")
-    check(candidates[runtime_id].get("activate_by_default") is False, f"{runtime_id} must stay inactive")
-    check(model.get("runtimes", {}).get(runtime_id, {}).get("active") is False, f"{runtime_id} must be inactive in parity model")
-
-ap = argparse.ArgumentParser()
-ap.add_argument("--version")
-args = ap.parse_args()
-version = (args.version or (ROOT / "VERSION").read_text(encoding="utf-8")).strip()
-version = version[1:] if version.startswith("v") else version
-specs = {
-    "chatgpt_chat": (f"architecture-analyzer-chat-v{version}.zip", "assistant/runtime-contract.json", "assistant/instructions.txt"),
-    "chatgpt_custom": (f"architecture-analyzer-custom-gpt-v{version}.zip", "runtime-contract.json", "gpt-instructions.txt"),
-    "claude_project": (f"architecture-analyzer-claude-v{version}.zip", "project/runtime-contract.json", "project/instructions.md"),
-    "opencode": (f"architecture-analyzer-opencode-v{version}.zip", ".opencode/architecture-analyzer/runtime-contract.json", ".opencode/architecture-analyzer/instructions.md"),
-    "openai_plugin": (f"architecture-analyzer-plugin-v{version}.zip", "runtime-contract.json", "skills/architecture-analyzer/SKILL.md"),
-}
-canonical = (ROOT / "canonical/instructions.md").read_bytes()
-
-for runtime_id, (name, contract_path, instruction_path) in specs.items():
-    path = ROOT / "dist" / name
-    check(path.is_file(), f"missing built distribution: {name}")
-    if not path.is_file():
-        continue
-    with zipfile.ZipFile(path) as z:
-        names = set(z.namelist())
-        check(contract_path in names, f"{runtime_id} missing runtime contract")
-        check(instruction_path in names, f"{runtime_id} missing canonical instruction")
-        if contract_path in names:
-            contract = json.loads(z.read(contract_path))
-            check(contract.get("runtime_id") == runtime_id, f"{runtime_id} runtime_id differs")
-            for key in ("capabilities", "artifacts", "workspace_state", "tools"):
-                check(contract.get(key) == cfg.get(key), f"{runtime_id} {key} contract drift")
-        if instruction_path in names:
-            if runtime_id == "openai_plugin":
-                instruction = z.read(instruction_path).decode("utf-8")
-                check(canonical.decode("utf-8").strip() in instruction, "openai_plugin canonical instruction drift")
-                adapter = contract.get("adapter", {}) if contract_path in names else {}
-                check(adapter.get("repository_file_access") == "required_host_runtime", "openai_plugin repository gate missing")
-                check(adapter.get("target_source_must_remain_separate_from_plugin_resources") is True, "openai_plugin evidence separation missing")
-            else:
-                check(z.read(instruction_path) == canonical, f"{runtime_id} canonical instruction drift")
-
-report = {
-    "result": "PASS" if not errors else "FAIL",
-    "active": sorted(ACTIVE),
-    "inactive": sorted(INACTIVE),
-    "errors": errors,
-}
-print(json.dumps(report, ensure_ascii=False, indent=2))
-raise SystemExit(1 if errors else 0)
+from lib.project_model import (normalize_capability_contract, normalize_artifact_contract,
+                               normalize_workspace_state_contract, normalize_tool_contract)
+ROOT=Path(__file__).resolve().parents[1]
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--version",default=(ROOT/"VERSION").read_text().strip())
+    version=parser.parse_args().version.removeprefix("v")
+    cfg=yaml.safe_load((ROOT/"gpt-project.yaml").read_text())
+    canonical=(ROOT/"canonical/instructions.md").read_text().strip()
+    specs={
+        "chat": ("assistant/runtime-contract.json","assistant/instructions.md","knowledge/"),
+        "claude_project": ("project/runtime-contract.json","project/instructions.md","project/knowledge/"),
+        "claude_skills": ("runtime-contract.json","skills/architecture-analyzer/SKILL.md","skills/architecture-analyzer/references/"),
+        "claude_plugin": ("runtime-contract.json","skills/architecture-analyzer/SKILL.md","skills/architecture-analyzer/references/"),
+        "opencode": (".opencode/architecture-analyzer/runtime-contract.json","AGENTS.md",".opencode/architecture-analyzer/knowledge/"),
+        "plugin": ("runtime-contract.json","skills/architecture-analyzer/SKILL.md","skills/architecture-analyzer/references/"),
+    }
+    dist=ROOT/"dist"
+    manifest=json.loads((dist/"DELIVERY-MANIFEST.json").read_text())
+    assert manifest["version"]==version
+    contracts={"capabilities":normalize_capability_contract(cfg),"artifacts":normalize_artifact_contract(cfg),
+               "workspace_state":normalize_workspace_state_contract(cfg),"tools":normalize_tool_contract(cfg)}
+    expected={f"architecture-analyzer-project-{version}.zip"}
+    sums=dict((name.strip(),digest) for digest,name in (line.split(None,1) for line in (dist/"SHA256SUMS.txt").read_text().splitlines() if line.strip()))
+    for target,(contract_path,instr,refs) in specs.items():
+        d=cfg["build_system"]["runtime_targets"][target]
+        name=d["filename_pattern"].replace("<project-id>",cfg["project"]["id"]).replace("<version>",version)
+        expected.add(name)
+        with zipfile.ZipFile(dist/name) as z:
+            assert canonical in z.read(instr).decode(), target
+            snapshot=json.loads(z.read(contract_path))
+            assert snapshot["runtime_id"]==d["runtime_id"]
+            for key,val in contracts.items(): assert snapshot[key]==val,(target,key)
+            for ref in (ROOT/"knowledge").glob("*.md"): assert z.read(refs+ref.name)==ref.read_bytes(),(target,ref.name)
+            assert not any(n.endswith(".zip") or n.endswith("mcp.json") or n.endswith(".py") for n in z.namelist()),target
+            assert z.read("VERSION").decode().strip()==version
+    assert {p.name for p in dist.glob("*.zip")}==expected
+    for name in expected:
+        p=dist/name
+        assert sums[name]==hashlib.sha256(p.read_bytes()).hexdigest(),name
+        with zipfile.ZipFile(p) as z: assert z.testzip() is None,name
+    print("STATIC RUNTIME PARITY AND RELEASE INTEGRITY: PASS (six runtimes)")
+if __name__=="__main__": main()

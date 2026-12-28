@@ -10,6 +10,9 @@ on:
 permissions:
   contents: write
 
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,7 +20,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install migration validation dependencies
-        run: python3 -m pip install pyyaml pytest
+        run: python3 -m pip install pyyaml jsonschema pytest
+
+      - name: Final project hygiene
+        run: python3 scripts/project_hygiene.py --project-root . --mode final
 
       - name: Lint GPT project
         run: python3 scripts/lint_gpt_project.py
@@ -31,10 +37,12 @@ jobs:
       - name: Resolve version
         id: version
         shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == "release" ]]; then
-            TAG='${{ github.event.release.tag_name }}'
+            TAG="$RELEASE_TAG"
             if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
               echo "Release-taggen måste följa v<semver>, t.ex. v1.2.3" >&2
               exit 1
@@ -53,16 +61,13 @@ jobs:
         run: python3 scripts/build_distributions.py --version "${{ steps.version.outputs.version }}"
 
       - name: Validate distributions
-        run: python3 scripts/validate_distributions.py --version "${{ steps.version.outputs.version }}"
+        run: python3 scripts/validate_distributions.py
 
       - name: Validate runtime parity
         run: python3 scripts/validate_runtime_parity.py --version "${{ steps.version.outputs.version }}"
 
-      - name: Validate release readiness
-        run: python3 scripts/validate_release_readiness.py --version "${{ steps.version.outputs.version }}"
-
-      - name: Final project hygiene
-        run: python3 scripts/project_hygiene.py --project-root . --mode final
+      - name: Validate complete generated delivery
+        run: python3 scripts/validate_generated_delivery.py --project-root . --require-current-targets --version "${{ steps.version.outputs.version }}"
 
       - name: Validate workflow parity
         run: python3 scripts/validate_workflow_parity.py
@@ -89,12 +94,4 @@ jobs:
           set -euo pipefail
           VERSION="${{ steps.version.outputs.version }}"
           gh release upload "${{ github.event.release.tag_name }}" \
-            "dist/architecture-analyzer-project-v${VERSION}.zip" \
-            "dist/architecture-analyzer-chat-v${VERSION}.zip" \
-            "dist/architecture-analyzer-custom-gpt-v${VERSION}.zip" \
-            "dist/architecture-analyzer-claude-v${VERSION}.zip" \
-            "dist/architecture-analyzer-opencode-v${VERSION}.zip" \
-            "dist/architecture-analyzer-plugin-v${VERSION}.zip" \
-            dist/SHA256SUMS.txt \
-            dist/DELIVERY-MANIFEST.json \
-            --clobber
+            dist/*.zip dist/SHA256SUMS.txt dist/DELIVERY-MANIFEST.json --clobber

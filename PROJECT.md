@@ -1,41 +1,13 @@
 # Project – Architecture Analyzer
 
-## Purpose
+The purpose and existing workflow are unchanged. The source of truth is `canonical/instructions.md`, containing the original instruction plus explicit evidence/access rules drawn from the existing reference layer and Plugin adapter.
 
-Architecture Analyzer analyzes one or more source-code repositories and produces understandable, evidence-based architecture overviews without cluttering diagrams with unnecessary low-level detail.
+A single Skill is appropriate: repository inventory, extraction, grouping, visualization, evidence/confidence and recommendations are successive parts of one analysis, not distinct workflows. The ten unchanged files under `knowledge/` are references. Guided model robustness applies; persistent state and runtime scripts are unnecessary.
 
-## Canonical behavior
-
-The behavioral source of truth is `canonical/instructions.md`. During migration it is intentionally identical to the previous `gpt-instructions.txt`; the legacy file remains in place until the distribution builders are migrated.
-
-The ten files under `knowledge/` are the canonical method/reference layer. They contain the architecture-analysis method, evidence rules, grouping/diagram guidance, model schema, templates and examples.
-
-## Model robustness
-
-`guided`
-
-The assistant follows an explicit multi-step analysis sequence, but persistent workflow state is not required.
-
-## Runtime strategy
-
-Registered peer candidates:
-
-- ChatGPT Chat – ready, active
-- ChatGPT Custom – ready, active
-- Claude Projects – ready, active
-- OpenCode – ready, active
-- OpenAI Plugin – ready, active
-
-OpenCode is considered a natural peer because direct local repository/workspace inspection is useful for the core use case. OpenAI Plugin is also active as a skills-first peer runtime, but repository/file access is a required host capability; without it the primary analysis task must block rather than simulate inspection.
-
-## Project sources
-
-- Canonical instruction: `canonical/instructions.md`
-- Legacy instruction during migration: `gpt-instructions.txt`
-- Knowledge: `knowledge/`
-- Project contract: `gpt-project.yaml`
-- Structured status: `project-status.yaml`
-- Development plan: `docs/development-plan.md`
+Six peer runtimes share the capability, artifact, workspace/state and tool contracts in `gpt-project.yaml`. OpenCode keeps assistant resources separate from analyzed source; every host must supply target file access. No Custom GPT build or separate runtime Engine is required.
 
 - Runtime parity: `runtime-parity.yaml`
 - Test manifest: `tests/test-manifest.yaml`
+- Status: `project-status.yaml`
+- Plan: `docs/development-plan.md`
+- Migration evidence: `docs/migration-1.1.0.md`

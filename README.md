@@ -1,76 +1,29 @@
 # Architecture Analyzer
 
-Repository för **Architecture Analyzer** med jämbördiga distributioner för ChatGPT Chat, Custom GPT, Claude Projects och OpenCode, byggda från samma canonical instruktion och Knowledge-lager.
+Evidence-based source-code architecture analysis: repository inventories, grouped architecture views, Mermaid/ASCII diagrams, risks and recommendations.
 
-## Aktuell Custom GPT-konfiguration
+Version 1.1.0 uses GPT Byggaren 1.7.1's canonical distribution engine. Six peer runtimes share the same instruction and ten Knowledge references. Custom GPT is retired as a build target; its original configuration is preserved in [historical documentation](docs/history/1.0.0/).
 
-- Instructions: `gpt-instructions.txt`
-- Conversation starters och installationsbeskrivning: `gpt-configuration.md`
-- Maskinläsbar konfiguration: `gpt-config.json`
-- Knowledge: samtliga 10 filer i `knowledge/`
-- Setup: `docs/setup-steps.md`
-
-De beteendestyrande källfilerna används oförändrade i Custom GPT-distributionen.
-
-## Bygg distributioner lokalt
-
+## Build and validate
+Python 3 with PyYAML, jsonschema and pytest:
 ```bash
-python3 scripts/build_distributions.py
+export PYTHONDONTWRITEBYTECODE=1
+python3 scripts/lint_gpt_project.py
+python3 -m pytest -q -p no:cacheprovider
+python3 scripts/validate_instruction_adherence.py
+python3 scripts/build_distributions.py --version "$(cat VERSION)"
 python3 scripts/validate_distributions.py
+python3 scripts/validate_generated_delivery.py --project-root . --require-current-targets --version "$(cat VERSION)"
+python3 scripts/validate_runtime_parity.py --version "$(cat VERSION)"
+python3 scripts/verify_reproducible_build.py --version "$(cat VERSION)"
 ```
 
-Det skapar:
+The versioned ZIPs in `dist/` are project, chat, claude-project, claude-skills, claude-plugin, opencode and plugin. The build also supplies SHA256SUMS.txt and DELIVERY-MANIFEST.json. The installed canonical engine files are checked into this repository; no project-specific runtime Engine is required.
 
-```text
-dist/
-  architecture-analyzer-project-vX.Y.Z.zip
-  architecture-analyzer-chat-vX.Y.Z.zip
-  architecture-analyzer-custom-gpt-vX.Y.Z.zip
-  architecture-analyzer-claude-vX.Y.Z.zip
-  architecture-analyzer-opencode-vX.Y.Z.zip
-  SHA256SUMS.txt
-  DELIVERY-MANIFEST.json
-```
+## Use
+Read the entrypoint of the installed runtime and supply the target repository ZIP or workspace. File access is essential, whereas shell, code execution and web access are optional. If source access is absent, source-specific analysis must stop. The assistant's own files are not target evidence.
 
-Vanliga byggen använder versionen i `VERSION`.
+Chat: attach the chat ZIP, ask to read START-HERE.md, then attach the target ZIP. Claude Projects: follow the packaged README. Claude Skills: import the packaged skill directory. Claude Plugin and OpenAI Plugin: use their respective host installation flows. OpenCode: work with a separate target repository.
 
-## Portable Chat
-
-Bifoga `architecture-analyzer-chat-vX.Y.Z.zip` i en vanlig ChatGPT-konversation och skriv exempelvis:
-
-> Använd Architecture Analyzer i den bifogade ZIP-filen under den här konversationen. Läs START-HERE.md först.
-
-Bifoga därefter repository-ZIP:en eller repository-ZIP:arna som ska analyseras.
-
-## GitHub Release
-
-Vid en publicerad GitHub Release används release-taggen som versionskälla. Taggen ska följa SemVer med inledande `v`, exempelvis:
-
-```text
-v1.0.0
-v1.1.0
-```
-
-En release `v1.1.0` bygger och bifogar automatiskt:
-
-```text
-architecture-analyzer-project-v1.1.0.zip
-architecture-analyzer-chat-v1.1.0.zip
-architecture-analyzer-custom-gpt-v1.1.0.zip
-architecture-analyzer-claude-v1.1.0.zip
-architecture-analyzer-opencode-v1.1.0.zip
-SHA256SUMS.txt
-DELIVERY-MANIFEST.json
-```
-
-Taggversionen skrivs även in i `VERSION` inne i respektive distributionspaket och i portable-paketets `MANIFEST.json`.
-
-
-## Validering
-
-CI verifierar projektlint, regressionstester, instruction-adherence, samtliga distributioner, runtime parity, release readiness, project hygiene, workflow parity och reproducerbar leverans.
-
-
-## OpenAI Plugin
-
-The project also builds an OpenAI Plugin peer distribution. It is skills-first and carries the canonical analysis contract plus Knowledge references. Repository/file access is a required host-runtime dependency for source-code analysis. The plugin contains no runtime scripts and generates no MCP wrapper.
+## GitHub
+CI builds and validates the current version. Published release tags (vX.Y.Z) determine artifact versions. Host-level installation and model behavior require separate testing.
