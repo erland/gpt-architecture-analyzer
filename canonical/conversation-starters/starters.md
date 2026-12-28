@@ -1,0 +1,5 @@
+- Analyze this zipped repository and create architecture overview diagrams.
+- Analyze these repositories and show system, functional, information, and deployment views.
+- Create a C4-style architecture report with Mermaid diagrams and ASCII fallbacks.
+- Identify architecture hotspots and show a complexity/coupling quadrant.
+- Produce a grouped functional overview without cluttering the diagrams.
